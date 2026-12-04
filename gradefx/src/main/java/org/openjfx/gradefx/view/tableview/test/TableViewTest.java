@@ -27,6 +27,7 @@ import org.openjfx.kafx.view.tableview.TableCellEditControl;
 import org.openjfx.kafx.view.tableview.TableViewKafx;
 
 import javafx.collections.ListChangeListener;
+import javafx.collections.WeakListChangeListener;
 import javafx.scene.control.CheckMenuItem;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.MenuItem;
@@ -51,7 +52,22 @@ public class TableViewTest extends TableViewKafx<Student> {
 	private final TestAnnotationColumn annotationColumn;
 	private final TestDateColumn dateColumn;
 	private final ContextMenu tableMenu;
-	private final Map<Student, MenuItem> tableMenuItems = new HashMap<>();;
+	private final Map<Student, MenuItem> tableMenuItems = new HashMap<>();
+
+	private final ListChangeListener<Student> studentChanges = change -> {
+		while (change.next()) {
+			if (change.wasAdded()) {
+				change.getAddedSubList().forEach(student -> addMenuItem(student));
+			}
+			if (change.wasRemoved()) {
+				change.getRemoved().forEach(student -> removeMenuItem(student));
+			}
+		}
+		sort();
+	};
+	private final ListChangeListener<TreeItem<TestTask>> taskChanges = new TasksChangedListener();
+	private final WeakListChangeListener<TreeItem<TestTask>> weakTaskChanges = new WeakListChangeListener<>(
+			taskChanges);
 
 	public TableViewTest(Group group, Test test) {
 		super(test.studentsProperty());
@@ -158,20 +174,9 @@ public class TableViewTest extends TableViewKafx<Student> {
 		this.setTableMenuButtonVisible(true);
 		this.tableMenu = new ContextMenu();
 		group.getStudentsUnmodifiable().forEach(student -> addMenuItem(student));
-		group.addStudentsListener((ListChangeListener<Student>) c -> {
-			while (c.next()) {
-				if (c.wasAdded()) {
-					c.getAddedSubList().forEach(student -> addMenuItem(student));
-				}
-				if (c.wasRemoved()) {
-					c.getRemoved().forEach(student -> removeMenuItem(student));
-				}
-			}
-			this.sort();
-		});
+		group.addStudentsListener(new WeakListChangeListener<>(studentChanges));
 		this.setTableMenuButtonContextMenu(this.tableMenu);
 
-		FontSizeController.bindTableColumnWidthToFontSize(this);
 		this.getStyleClass().addAll("table-view-cell-highlight", "table-view-no-focus", "table-view-hide-empty");
 
 		// both necessary to clear selection correctly
@@ -250,7 +255,7 @@ public class TableViewTest extends TableViewKafx<Student> {
 	}
 
 	private void setupTaskColumns(TestTask root) {
-		root.getChildren().addListener(new TasksChangedListener());
+		root.getChildren().addListener(weakTaskChanges);
 		if (!root.isLeaf()) {
 			for (TreeItem<TestTask> task : root.getChildren()) {
 				this.getColumns().add(createTestTaskColumn((TestTask) task));
@@ -265,9 +270,18 @@ public class TableViewTest extends TableViewKafx<Student> {
 
 	private TestTaskColumn createTestTaskColumn(TestTask task) {
 		TestTaskColumn column = new TestTaskColumn(task, t -> createTestTaskColumn(t));
-		task.getChildren().addListener(new TasksChangedListener());
+		task.getChildren().addListener(weakTaskChanges);
 		this.testTaskColumns.put(task, column);
 		return column;
+	}
+
+	private void removeTask(TestTask task) {
+		task.getChildren().removeListener(weakTaskChanges);
+		testTaskColumns.remove(task);
+
+		for (TreeItem<TestTask> child : task.getChildren()) {
+			removeTask((TestTask) child);
+		}
 	}
 
 	private class TasksChangedListener implements ListChangeListener<TreeItem<TestTask>> {
@@ -310,12 +324,11 @@ public class TableViewTest extends TableViewKafx<Student> {
 						} else {
 							testTaskColumn.getParentColumn().getColumns().remove(testTaskColumn);
 						}
-						TableViewTest.this.testTaskColumns.remove(task);
+						TableViewTest.this.removeTask(task);
 					}
 				}
 			}
 		}
-
 	}
 
 }

@@ -138,7 +138,6 @@ public class TableViewOverview extends TableViewKafx<Student> {
 			}
 		});
 
-		FontSizeController.bindTableColumnWidthToFontSize(this);
 		this.getStyleClass().addAll("table-view-cell-highlight", "table-view-no-focus", "table-view-hide-empty");
 	}
 

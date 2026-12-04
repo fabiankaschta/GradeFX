@@ -15,6 +15,8 @@ import org.openjfx.kafx.view.tableview.TableCellEditComparable;
 import org.openjfx.kafx.view.tableview.TableColumnFooter;
 
 import javafx.beans.binding.Bindings;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.WeakChangeListener;
 import javafx.css.PseudoClass;
 import javafx.geometry.Pos;
 import javafx.scene.control.ColorPicker;
@@ -33,6 +35,8 @@ public class TestTaskColumn extends TableColumnFooter<Student, BigDecimal> {
 	private final Label name = new Label();
 	private final Label points = new Label();
 	private final TestTask testTask;
+
+	private final ChangeListener<Boolean> leafChanges;
 
 	public TestTaskColumn(TestTask testTask, Function<TestTask, TestTaskColumn> createTestTaskColumn) {
 		this.testTask = testTask;
@@ -154,14 +158,18 @@ public class TestTaskColumn extends TableColumnFooter<Student, BigDecimal> {
 					}
 
 				});
-		testTask.leafProperty().subscribe(isLeaf -> {
+		leafChanges = (_, _, isLeaf) -> {
 			if (isLeaf) {
 				graphic.setBottom(this.points);
 				getColumns().clear();
 			} else {
 				graphic.setBottom(null);
 			}
-		});
+		};
+
+		testTask.leafProperty().addListener(new WeakChangeListener<>(leafChanges));
+		leafChanges.changed(testTask.leafProperty(), null, testTask.isLeaf());
+		
 		if (!testTask.isLeaf()) {
 			for (TreeItem<TestTask> t : testTask.getChildren()) {
 				getColumns().add(createTestTaskColumn.apply((TestTask) t));

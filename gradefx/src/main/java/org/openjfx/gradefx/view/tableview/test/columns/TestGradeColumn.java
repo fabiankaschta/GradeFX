@@ -31,30 +31,37 @@ public class TestGradeColumn extends TableColumnFooter<Student, Grade> {
 		GradeSystem gradeSystem = group.getGradeSystem();
 		this.setCellFactory(_ -> new TableCellEditComparator<>(gradeSystem.getGradeComparator(), gradeSystem.getWorst(),
 				gradeSystem.getBest(), gradeSystem.getGradeConverter(), Pos.CENTER, true) {
+			private Subscription rowChanges = Subscription.EMPTY;
+			private Subscription fixedChanges = Subscription.EMPTY;
 
-			Subscription studentSubscription;
-			Subscription fixedSubscription;
 			{
-				this.tableRowProperty().subscribe(row -> {
+				tableRowProperty().subscribe(row -> {
+					rowChanges.unsubscribe();
+					fixedChanges.unsubscribe();
+					rowChanges = Subscription.EMPTY;
+					fixedChanges = Subscription.EMPTY;
+					pseudoClassStateChanged(PseudoClass.getPseudoClass("fixed-value"), false);
+					editableProperty().unbind();
 					if (row != null) {
-						if (studentSubscription != null) {
-							studentSubscription.unsubscribe();
-						}
-						studentSubscription = row.itemProperty().subscribe(student -> {
-							if (fixedSubscription != null) {
-								fixedSubscription.unsubscribe();
-							}
-							if (student != null && test.gradeFixedProperty(student) != null) {
-								fixedSubscription = test.gradeFixedProperty(student).subscribe(fixed -> this
-										.pseudoClassStateChanged(PseudoClass.getPseudoClass("fixed-value"), fixed));
+						editableProperty().bind(
+								Bindings.createBooleanBinding(() -> test.studentsProperty().contains(row.getItem()),
+										test.studentsProperty(), row.itemProperty()));
+						// TODO make this visible for overview table?
+						
+						rowChanges = row.itemProperty().subscribe(student -> {
+							fixedChanges.unsubscribe();
+							fixedChanges = Subscription.EMPTY;
+
+							if (student == null) {
+								pseudoClassStateChanged(PseudoClass.getPseudoClass("fixed-value"), false);
+							} else {
+								fixedChanges = test.gradeFixedProperty(student).subscribe(
+										fixed -> pseudoClassStateChanged(PseudoClass.getPseudoClass("fixed-value"),
+												fixed));
 							}
 						});
-						this.editableProperty().unbind();
-						this.editableProperty()
-								.bind(Bindings.createBooleanBinding(
-										() -> test.studentsProperty().contains(row.getItem()), test.studentsProperty(),
-										row.itemProperty()));
-						// TODO make this visible for overview table?
+					} else {
+						setEditable(false);
 					}
 				});
 			}

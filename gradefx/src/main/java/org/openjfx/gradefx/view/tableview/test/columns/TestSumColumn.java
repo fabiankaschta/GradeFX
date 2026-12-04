@@ -27,27 +27,33 @@ public class TestSumColumn extends TableColumnFooter<Student, BigDecimal> {
 		BigDecimalConverter bigDecimalConverter = new BigDecimalConverter();
 		this.setCellFactory(
 				_ -> new TableCellEditComparable<>(BigDecimal.ZERO, null, bigDecimalConverter, Pos.CENTER, true) {
+					private Subscription rowChanges = Subscription.EMPTY;
+					private Subscription fixedChanges = Subscription.EMPTY;
 
-					Subscription studentSubscription;
-					Subscription fixedSubscription;
 					{
-						this.tableRowProperty().subscribe(row -> {
-							if (row != null) {
-								if (studentSubscription != null) {
-									studentSubscription.unsubscribe();
-								}
-								studentSubscription = row.itemProperty().subscribe(student -> {
-									if (fixedSubscription != null) {
-										fixedSubscription.unsubscribe();
-									}
-									if (student != null) {
-										fixedSubscription = test.totalPointsFixedProperty(student)
-												.subscribe(fixed -> this.pseudoClassStateChanged(
-														PseudoClass.getPseudoClass("fixed-value"), fixed));
-									}
-								});
-							}
-						});
+					    tableRowProperty().subscribe(row -> {
+					        rowChanges.unsubscribe();
+					        fixedChanges.unsubscribe();
+					        rowChanges = Subscription.EMPTY;
+					        fixedChanges = Subscription.EMPTY;
+					        pseudoClassStateChanged(PseudoClass.getPseudoClass("fixed-value"), false);
+
+					        if (row != null) {
+					            rowChanges = row.itemProperty().subscribe(student -> {
+					                fixedChanges.unsubscribe();
+					                fixedChanges = Subscription.EMPTY;
+
+					                if (student == null) {
+					                    pseudoClassStateChanged(
+					                            PseudoClass.getPseudoClass("fixed-value"), false);
+					                } else {
+					                    fixedChanges = test.totalPointsFixedProperty(student).subscribe(
+					                            fixed -> pseudoClassStateChanged(
+					                                    PseudoClass.getPseudoClass("fixed-value"), fixed));
+					                }
+					            });
+					        }
+					    });
 					}
 				});
 		this.name.setText("\u2211");
