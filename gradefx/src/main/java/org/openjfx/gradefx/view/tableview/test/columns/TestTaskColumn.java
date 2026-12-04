@@ -26,6 +26,7 @@ import javafx.scene.control.TreeItem;
 import javafx.scene.input.KeyCode;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.paint.Color;
+import javafx.util.Subscription;
 
 public class TestTaskColumn extends TableColumnFooter<Student, BigDecimal> {
 
@@ -51,69 +52,76 @@ public class TestTaskColumn extends TableColumnFooter<Student, BigDecimal> {
 		this.setCellValueFactory(data -> testTask.pointsProperty(data.getValue()));
 		this.setCellFactory(
 				_ -> new TableCellEditComparable<>(BigDecimal.ZERO, null, bigDecimalConverter, Pos.CENTER, true) {
+					private Subscription maxPointsChanges = Subscription.EMPTY;
+					private Subscription rowChanges = Subscription.EMPTY;
+					private Subscription colorChanges = Subscription.EMPTY;
+
 					{
-						this.itemProperty().subscribe(v -> {
-							if (v != null && v.compareTo(testTask.getMaxPoints()) > 0) {
-								pseudoClassStateChanged(PseudoClass.getPseudoClass("fixed-value"), true);
-							} else {
-								pseudoClassStateChanged(PseudoClass.getPseudoClass("fixed-value"), false);
-							}
-						});
-						testTask.maxPointsProperty().addListener((_, _, p) -> {
-							BigDecimal v = this.getItem();
-							if (v != null && v.compareTo(p) > 0) {
-								pseudoClassStateChanged(PseudoClass.getPseudoClass("fixed-value"), true);
-							} else {
-								pseudoClassStateChanged(PseudoClass.getPseudoClass("fixed-value"), false);
-							}
+						itemProperty().subscribe(_ -> updatePointsStyle());
+						tableViewProperty().subscribe(table -> {
+							maxPointsChanges.unsubscribe();
+							maxPointsChanges = table == null ? Subscription.EMPTY
+									: testTask.maxPointsProperty().subscribe(_ -> updatePointsStyle());
 						});
 
 						Label label = new Label();
-						label.setStyle("-fx-text-fill: red;");
-						ColorPicker contextMenuColorPicker = new ColorPicker();
-						// FIXME without this, custom colors hyperlink crashes
-						contextMenuColorPicker.getStyleClass().add("color-picker-no-custom");
-						this.tableRowProperty().subscribe(row -> {
-							if (row != null) {
-								row.itemProperty().subscribe(student -> {
-									if (student != null) {
-										label.textProperty().unbind();
-										label.textProperty()
-												.bind(testTask.pointsDecorationProperty(student).asString());
-										contextMenuColorPicker.setValue(testTask.getDecorationColor(student));
-										contextMenuColorPicker.valueProperty().subscribe(color -> testTask
-												.setDecorationColor(this.getTableRow().getItem(), color));
-										testTask.decorationColorProperty(student).subscribe(color -> label
-												.setStyle("-fx-text-fill: " + Styles.toHexString(color) + ";"));
-									} else {
-										label.textProperty().unbind();
-										label.setText("");
-										contextMenuColorPicker.setValue(Color.RED);
-										label.setStyle("-fx-text-fill: red;");
-									}
-								});
-							} else {
-								label.textProperty().unbind();
-								label.setText("");
-								contextMenuColorPicker.setValue(Color.RED);
-								label.setStyle("-fx-text-fill: red;");
-							}
-						});
 						graphic = label;
-						CustomMenuItem contextMenuColorPickerMenuItem = new CustomMenuItem(contextMenuColorPicker);
-						ContextMenu contextMenu = new ContextMenu(contextMenuColorPickerMenuItem);
-						contextMenu.setOnShown(_ -> {
-							// hide actual context menu behind color picker ui
-							contextMenuColorPicker.setTranslateY(-contextMenu.getHeight());
-							contextMenuColorPicker.setTranslateX(-10);
-							contextMenuColorPicker.show();
+
+						ColorPicker picker = new ColorPicker();
+						// FIXME without this, custom colors hyperlink crashes
+						picker.getStyleClass().add("color-picker-no-custom");
+
+						ContextMenu menu = new ContextMenu(new CustomMenuItem(picker));
+						menu.setOnShown(_ -> {
+							picker.setTranslateY(-menu.getHeight());
+							picker.setTranslateX(-10);
+							picker.show();
 						});
-						this.tableRowProperty().subscribe(row -> {
-							if (row != null && !row.isEmpty()) {
-								this.setContextMenu(contextMenu);
-							} else {
-								this.setContextMenu(null);
+
+						picker.setOnAction(_ -> {
+							var row = getTableRow();
+							if (row != null && row.getItem() != null) {
+								testTask.setDecorationColor(row.getItem(), picker.getValue());
 							}
+						});
+
+						tableRowProperty().subscribe(row -> {
+							rowChanges.unsubscribe();
+							if (row == null) {
+								rowChanges = Subscription.EMPTY;
+								showStudent(null, label, picker, menu);
+							} else {
+								rowChanges = row.itemProperty()
+										.subscribe(student -> showStudent(student, label, picker, menu));
+							}
+						});
+					}
+
+					private void updatePointsStyle() {
+						BigDecimal value = getItem();
+						BigDecimal maximum = testTask.getMaxPoints();
+						pseudoClassStateChanged(PseudoClass.getPseudoClass("fixed-value"),
+								value != null && maximum != null && value.compareTo(maximum) > 0);
+					}
+
+					private void showStudent(Student student, Label label, ColorPicker picker, ContextMenu menu) {
+						colorChanges.unsubscribe();
+						label.textProperty().unbind();
+
+						if (student == null) {
+							colorChanges = Subscription.EMPTY;
+							setContextMenu(null);
+							label.setText("");
+							label.setStyle("-fx-text-fill: red;");
+							picker.setValue(Color.RED);
+							return;
+						}
+
+						setContextMenu(menu);
+						label.textProperty().bind(testTask.pointsDecorationProperty(student).asString());
+						colorChanges = testTask.decorationColorProperty(student).subscribe(color -> {
+							label.setStyle("-fx-text-fill: " + Styles.toHexString(color) + ";");
+							picker.setValue(color);
 						});
 					}
 
